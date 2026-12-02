@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WAYANG — Shadow of the Ninth Night (9 Nights, 4 Shadow Kinds, One Lamp)</title>
+<style>
+  :root{
+    --ink:#241408; --parchment:#FFF3D6; --amber:#E8A33D; --brass:#C9A227;
+    --brick:#B03A2E; --leather:#4A2E1B; --cream:#F3E3C2; --teak:#2A1608;
+    --panel:rgba(36,20,8,.90); --panel-edge:#8a6a35;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#170c04;
+    font-family:Georgia,"Times New Roman",serif;color:var(--parchment)}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#170c04}
+  #frame{position:relative;width:1280px;height:720px;flex:0 0 auto;transform-origin:center center}
+  canvas#game{position:absolute;inset:0;width:1280px;height:720px;display:block}
+  .hud{position:absolute;pointer-events:none;text-shadow:0 2px 0 rgba(0,0,0,.55)}
+  /* ---- top bar ---- */
+  #topbar{left:0;right:0;top:0;height:116px;padding:12px 16px 0;
+    background:linear-gradient(180deg,rgba(23,12,4,.94) 55%,rgba(23,12,4,0))}
+  #progression{position:absolute;left:16px;top:12px;font-weight:900;font-size:28px;letter-spacing:.04em;color:var(--parchment)}
+  #progression .phase{color:var(--amber)}
+  #winlose{position:absolute;left:16px;top:56px;font-size:16px;font-weight:700;letter-spacing:.06em;color:#e8d5ae}
+  #winlose b{color:var(--amber)} #winlose i{color:var(--brick);font-style:normal}
+  #scoreline{font-variant-numeric:tabular-nums;position:absolute;left:50%;top:2px;transform:translateX(-50%);text-align:center}
+  #score{font-size:56px;font-weight:900;line-height:1;color:var(--parchment);letter-spacing:.02em;
+    font-variant-numeric:tabular-nums;transition:transform .12s ease-out}
+  #score.pop{transform:scale(1.07)}
+  #scoreSub{margin-top:4px;font-size:16px;font-weight:800;letter-spacing:.08em}
+  #best{color:#d8c49a} #chain{color:var(--brass);margin-left:16px}
+  #beatDot{display:inline-block;vertical-align:middle;width:14px;height:14px;border-radius:50%;
+    background:#5a4020;border:2px solid var(--brass);margin-left:10px}
+  #beatDot.on{background:var(--amber)}
+  #lives{position:absolute;right:16px;top:12px;text-align:right}
+  #lives .lbl{font-size:16px;font-weight:800;letter-spacing:.12em;color:#d8c49a}
+  #hpBar{width:180px;height:14px;background:#3a2410;border:2px solid var(--panel-edge);border-radius:4px;overflow:hidden;margin-top:4px}
+  #hpFill{height:100%;background:var(--amber);width:100%}
+  #cheerLine{font-size:16px;font-weight:800;color:var(--parchment);margin-top:4px;font-variant-numeric:tabular-nums}
+  /* ---- side panels ---- */
+  .panel{background:var(--panel);border:2px solid var(--panel-edge);border-radius:10px;padding:12px;
+    box-shadow:0 4px 14px rgba(0,0,0,.5)}
+  .panel h3{margin:0 0 8px;font-size:16px;font-weight:900;letter-spacing:.12em;color:var(--amber)}
+  #objectives{left:16px;top:148px;width:252px}
+  .obj{display:flex;justify-content:space-between;align-items:baseline;font-size:16px;font-weight:800;
+    padding:4px 0;color:var(--parchment);font-variant-numeric:tabular-nums}
+  .obj .tick{color:var(--amber);font-weight:900}
+  .obj.done{color:#c9b183}
+  #shadowPanel{right:16px;top:148px;width:288px}
+  .shRow{display:flex;gap:8px;align-items:center;padding:2px 0;font-size:16px;font-weight:700}
+  .shRow img{width:28px;height:28px;object-fit:contain;filter:drop-shadow(0 2px 2px rgba(0,0,0,.6))}
+  .shRow .nm{color:var(--parchment);font-weight:800}
+  .shRow .intent{color:#e8d5ae}
+  .shRow .intent.hot{color:#ff9a7a;font-weight:900}
+  /* ---- bottom ---- */
+  #meters{left:24px;bottom:30px;display:flex;gap:16px;align-items:center}
+  .meter{font-size:16px;font-weight:800;letter-spacing:.06em;color:#e8d5ae}
+  .meter .bar{display:inline-block;vertical-align:middle;width:120px;height:10px;background:#3a2410;
+    border:1px solid var(--panel-edge);border-radius:4px;overflow:hidden;margin:0 6px}
+  .meter .fill{height:100%;background:var(--amber)}
+  .meter .fill.cheer{background:var(--brass)}
+  .meter .fill.wick{background:var(--brick)}
+  #legend{right:24px;bottom:30px;font-size:16px;font-weight:800;letter-spacing:.06em;color:#e8d5ae;text-align:right}
+  /* ---- event banner ---- */
+  #event{left:50%;top:148px;transform:translateX(-50%);font-size:28px;font-weight:900;letter-spacing:.05em;
+    color:var(--amber);text-align:center;opacity:0;transition:opacity .18s;
+    background:rgba(36,20,8,.88);border:2px solid var(--panel-edge);border-radius:10px;padding:6px 22px}
+  #event.show{opacity:1}
+  /* ---- overlays ---- */
+  .overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    background:rgba(23,12,4,.72);text-align:center;z-index:5}
+  .overlay h1{font-size:56px;margin:0 0 8px;color:var(--amber);letter-spacing:.06em}
+  .overlay h2{font-size:28px;margin:0 0 12px;color:var(--parchment)}
+  .overlay p{font-size:16px;max-width:640px;line-height:1.5;color:#e8d5ae;margin:4px 0}
+  .overlay button{pointer-events:auto;font-family:inherit;font-size:28px;font-weight:900;letter-spacing:.06em;
+    background:var(--leather);color:var(--parchment);border:2px solid var(--brass);border-radius:10px;
+    padding:10px 36px;margin-top:16px;cursor:pointer}
+  .overlay button:hover{background:#5d3a20}
+  #breakdown{font-size:16px;font-variant-numeric:tabular-nums;color:var(--parchment);margin-top:8px;line-height:1.6}
+  #breakdown b{color:var(--amber)}
+  .hidden{display:none !important}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="frame">
+    <canvas id="game" width="1280" height="720"></canvas>
+
+    <div class="hud" id="topbar">
+      <div id="progression">WAYANG</div>
+      <div id="winlose"></div>
+      <div id="scoreline">
+        <div id="score">0</div>
+        <div id="scoreSub"><span id="best">BEST 0</span><span id="chain">ON THE BEAT ×1</span><span id="beatDot"></span></div>
+      </div>
+      <div id="lives">
+        <div class="lbl">HERO SHADOW</div>
+        <div id="hpBar"><div id="hpFill"></div></div>
+        <div id="cheerLine">CHEER 70%</div>
+      </div>
+    </div>
+
+    <div class="hud panel" id="objectives">
+      <h3>PERFORMANCE</h3>
+      <div id="objList"></div>
+    </div>
+
+    <div class="hud panel" id="shadowPanel">
+      <h3 id="shadowTitle">SHADOWS 0</h3>
+      <div id="shadowList"></div>
+    </div>
+
+    <div class="hud" id="event"></div>
+
+    <div class="hud" id="meters">
+      <span class="meter">OIL<span class="bar"><span class="fill" id="oilFill" style="display:block;width:100%"></span></span><span id="oilNum">100</span></span>
+      <span class="meter">WICK<span class="bar"><span class="fill wick" id="wickFill" style="display:block;width:0%"></span></span><span id="wickNum">OK</span></span>
+      <span class="meter">SHADOW <span id="shadowNum">×1.6</span></span>
+    </div>
+    <div class="hud" id="legend">A/D MOVE · MOUSE LAMP · LMB SWING · SPACE TRIM · R RESTART</div>
+
+    <div class="overlay" id="titleOverlay">
+      <h1>WAYANG</h1>
+      <h2>Shadow of the Ninth Night — 9 Nights, 4 Shadow Kinds, One Lamp</h2>
+      <p>You are the dalang. Move the hero puppet with <b>A/D</b>, swing its arm with <b>click</b>.
+      Slide the <b>mouse</b> to move the oil lamp: lamp close to the screen casts a giant shadow
+      (damage ×2, slow swings), lamp far casts a small quick shadow. Enemy shadows <b>grow before
+      they strike</b> — hit them while they recover, on the gamelan beat, and keep the crowd cheering.</p>
+      <p><b>WIN</b> finish 9 nights · <b>LOSE</b> Cheer hits 0 or your shadow tears.</p>
+      <button id="startBtn">BEGIN THE PERFORMANCE</button>
+    </div>
+
+    <div class="overlay hidden" id="overOverlay">
+      <h1 id="overTitle">THE NINTH NIGHT ENDS</h1>
+      <h2 id="overSub"></h2>
+      <div id="breakdown"></div>
+      <button id="restartBtn">PERFORM AGAIN (R)</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

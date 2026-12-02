@@ -1,0 +1,70 @@
+// Screenshot runner via CDP: serves game/, waits for window.__shotReady,
+// captures each staged scene at exactly 1280x720, then downscales to
+// 1024x576 palette PNGs under the 256 KiB cap. Usage: node shots-run.mjs
+import { spawn, execSync } from 'node:child_process';
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const chromePath = join(process.env.HOME, '.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell');
+const shots = [
+  ['1-ninth-shadow.png', 'cover'],
+  ['2-lamp-distance.png', 'lamp'],
+  ['3-telegraphs.png', 'telegraph'],
+  ['4-dawn.png', 'over'],
+];
+mkdirSync(join(here, 'screenshots'), { recursive: true });
+
+const server = spawn('node', ['serve.ts'], { cwd: here, stdio: 'ignore', env: { ...process.env, PORT: '8095' } });
+const chrome = spawn(chromePath, ['--headless', '--disable-gpu', '--no-sandbox', '--remote-debugging-port=9345', '--window-size=1280,720', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 1600));
+const list = await (await fetch('http://localhost:9345/json/list')).json();
+const ws = new WebSocket(list[0].webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener('open', r, { once: true }));
+let id = 0;
+const pending = new Map();
+ws.addEventListener('message', (ev) => {
+  const m = JSON.parse(ev.data);
+  if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
+});
+const send = (method, params = {}) => new Promise((resolve) => {
+  const i = ++id;
+  pending.set(i, resolve);
+  ws.send(JSON.stringify({ id: i, method, params }));
+});
+const evaluate = async (expr) => (await send('Runtime.evaluate', { expression: expr, returnByValue: true })).result?.result?.value;
+
+await send('Page.enable');
+await send('Runtime.enable');
+await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+
+try {
+  for (const [file, name] of shots) {
+    await send('Page.navigate', { url: `http://localhost:8095/?shot=${name}&seed=7` });
+    let ready = false;
+    for (let i = 0; i < 80 && !ready; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      ready = (await evaluate('window.__shotReady === true')) === true;
+    }
+    if (!ready) throw new Error(`shot ${name} never became ready`);
+    await new Promise((r) => setTimeout(r, 400));
+    const shotRes = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+    writeFileSync(join(here, 'screenshots', file), Buffer.from(shotRes.result.data, 'base64'));
+    console.log(file, 'ok');
+  }
+} finally {
+  chrome.kill();
+  server.kill();
+}
+
+// Downscale + palette-compress to stay under the 256 KiB screenshot cap.
+execSync(`python3 - <<'PY'
+from PIL import Image
+import glob, os
+for f in sorted(glob.glob(${JSON.stringify(join(here, 'screenshots', '*.png'))})):
+    im = Image.open(f).convert('RGB').resize((854, 480), Image.LANCZOS)
+    im = im.convert('P', palette=Image.ADAPTIVE, colors=112)
+    im.save(f, optimize=True)
+    print(f.split('/')[-1], os.path.getsize(f) // 1024, 'KiB')
+PY`, { stdio: 'inherit' });
